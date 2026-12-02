@@ -4,4 +4,4 @@ Javni kalkulator betonske galanterije Zagorje-Tehnobetona d.d. (oploÄnici, ploÄ
 
 Stranica: https://ztb-design.github.io/ztb-kalkulator/
 
-Cijene: Cjenik betonske galanterije od 16. 3. 2026.
+Cijene: Cjenik betonske galanterije od 01.10.2026.
