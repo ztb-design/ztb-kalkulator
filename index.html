@@ -102,6 +102,7 @@ label{font-size:14px;color:var(--mute);display:block;margin-bottom:4px}
 .parcel-pop b{font-size:16px}
 .parcel-pop .btn{margin-top:6px;width:100%}
 .leaflet-container{font:14px Barlow,sans-serif}
+.gattr{display:flex;align-items:center;gap:6px;margin:0 4px 2px 0!important;font-size:11px;color:#fff;text-shadow:0 0 2px #000}.gattr img{height:18px;display:block}
 .dlg{position:fixed;inset:0;background:#0008;z-index:2000;display:none;align-items:center;justify-content:center;padding:16px}
 .dlg.show{display:flex}
 .dlg>div{background:var(--panel);color:var(--ink);border-radius:8px;padding:20px;max-width:640px;width:100%;max-height:90vh;overflow:auto}
@@ -230,7 +231,7 @@ footer .wrap{display:flex;gap:24px;flex-wrap:wrap;justify-content:space-between}
 <footer class="band"><div class="wrap">
   <div><b style="color:#fff">ZAGORJE – TEHNOBETON d.d.</b><br>Podravska ulica 7, 42000 Varaždin</div>
   <div>Tel. +385 42 350 937<br>E-pošta: prodaja@gpzagorje.hr</div>
-  <div>Katastar: © Državna geodetska uprava · Satelitska snimka: © Esri · Pretraga adresa: © OpenStreetMap<br><a href="https://www.gpzagorje.hr">www.gpzagorje.hr</a></div>
+  <div>Katastar: © Državna geodetska uprava · Satelitska snimka: © Google · Pretraga adresa: © OpenStreetMap<br><a href="https://www.gpzagorje.hr">www.gpzagorje.hr</a></div>
 </div></footer>
 
 <div class="dlg" id="dlg-m" role="dialog" aria-modal="true" aria-labelledby="dm-h"><div>
@@ -418,8 +419,37 @@ let parcelLayer, zonesLayer;
 function initMap(){
   if (map) return;
   map = L.map('map', {zoomControl:true, maxZoom:21}).setView(store.get('view',[45.6,16.4]).slice(0,2), store.get('view',[0,0,7])[2] || 7);
-  // Podloga: satelitska snimka Esri. DGU ortofoto je izbačen jer na snimkama nosi natpis GEOPORTAL.
-  const esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:21, maxNativeZoom:18, attribution:'Satelitska snimka © Esri, Maxar, Earthstar Geographics'}).addTo(map);
+  // Podloga: Google satelitska snimka (Google Maps Platform, Map Tiles API). Ključ je ograničen na stranice ZTB-a.
+  const GKEY = 'AIzaSyBpXbf4AuW6q2UOXTsTZ16qFWkpI5IhfFU';
+  const esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:21, maxNativeZoom:18, attribution:'Satelitska snimka © Esri, Maxar, Earthstar Geographics'});
+  const gAttr = L.control({position:'bottomright'});
+  gAttr.onAdd = () => { const d = L.DomUtil.create('div', 'gattr'); d.innerHTML = '<img alt="Google" src="https://maps.gstatic.com/mapfiles/api-3/images/google_white5.png" onerror="this.replaceWith(document.createTextNode(\'Google\'))"><span></span>'; return d; };
+  let gLayer = null, vpT = null;
+  function gCopyright(){
+    clearTimeout(vpT);
+    vpT = setTimeout(async () => {
+      const s = gSession(); if (!s || !gLayer) return;
+      const b = map.getBounds(), z = Math.min(Math.round(map.getZoom()), 19);
+      try {
+        const r = await fetch(`https://tile.googleapis.com/tile/v1/viewport?session=${s}&key=${GKEY}&zoom=${z}&north=${b.getNorth()}&south=${b.getSouth()}&east=${b.getEast()}&west=${b.getWest()}`);
+        const j = await r.json(); const sp = document.querySelector('.gattr span'); if (sp) sp.textContent = j.copyright || '';
+      } catch(e){}
+    }, 500);
+  }
+  function gSession(){ const v = store.get('gsess'); return v && v.exp > Date.now()/1000 + 3600 ? v.s : null; }
+  async function useGoogle(){
+    try {
+      let s = gSession();
+      if (!s) {
+        const r = await fetch('https://tile.googleapis.com/v1/createSession?key=' + GKEY, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mapType:'satellite', language:'hr-HR', region:'HR'})});
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const j = await r.json(); s = j.session; store.set('gsess', {s, exp:+j.expiry});
+      }
+      gLayer = L.tileLayer(`https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session=${s}&key=${GKEY}`, {maxZoom:21, maxNativeZoom:19, attribution:'Satelitska snimka © Google'}).addTo(map);
+      gLayer.bringToBack(); gAttr.addTo(map); map.on('moveend', gCopyright); gCopyright();
+    } catch (e) { esri.addTo(map); esri.bringToBack(); }   // rezerva ako Google ne odgovori
+  }
+  useGoogle();
   // Katastarske čestice: DGU, otvorena dozvola (data.gov.hr/otvorena-dozvola)
   const cad = L.tileLayer.wms('https://api.uredjenazemlja.hr/services/inspire/cp_wms/wms', {layers:'CP.CadastralParcel,CP.CadastralZoning', format:'image/png', transparent:true, version:'1.3.0', maxZoom:21, minZoom:14, attribution:'Katastar © <a href="https://dgu.gov.hr">DGU</a> · Pretraga adresa © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
   L.control.layers(null, {'Katastarske čestice':cad}, {collapsed:true}).addTo(map);
